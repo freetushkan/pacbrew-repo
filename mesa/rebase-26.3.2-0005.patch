@@ -1,0 +1,28 @@
+diff --git a/src/amd/common/ac_gpu_info.c b/src/amd/common/ac_gpu_info.c
+--- a/src/amd/common/ac_gpu_info.c
++++ b/src/amd/common/ac_gpu_info.c
+@@ -1133,6 +1133,9 @@
+    info->has_sparse = info->gfx_level >= GFX7 &&
+                       info->family != CHIP_STONEY &&
+                       info->family != CHIP_CARRIZO &&
+                       info->family != CHIP_KABINI &&
+                       info->family != CHIP_KAVERI;
++   info->has_sparse_prt = info->has_sparse;
++   info->has_sparse_cpu_binds = false;
++   info->max_sparse_va_bytes = UINT64_MAX;
+    info->has_sparse_image_3d = info->gfx_level >= GFX7;
+diff --git a/src/amd/vulkan/radv_device.c b/src/amd/vulkan/radv_device.c
+--- a/src/amd/vulkan/radv_device.c
++++ b/src/amd/vulkan/radv_device.c
+@@ -1250,2 +1250,3 @@
+             .mitigate_smem_with_null_prt =
+-               pdev->info.compiler_info.has_smem_with_null_prt_bug && radv_sparse_enabled(pdev),
++               pdev->info.compiler_info.has_smem_with_null_prt_bug && radv_sparse_enabled(pdev) &&
++                  pdev->info.has_sparse_prt,
+diff --git a/src/amd/vulkan/radv_physical_device.h b/src/amd/vulkan/radv_physical_device.h
+--- a/src/amd/vulkan/radv_physical_device.h
++++ b/src/amd/vulkan/radv_physical_device.h
+@@ -242,1 +242,2 @@
+-   return pdev->info.has_timeline_syncobj && radv_sparse_enabled(pdev);
++   return pdev->info.has_timeline_syncobj &&
++          (pdev->syncobj_sync_type.features & VK_SYNC_FEATURE_TIMELINE) && radv_sparse_enabled(pdev);
