@@ -17,6 +17,7 @@ source=("https://mesa.freedesktop.org/archive/mesa-${pkgver}.tar.xz"
 	"0001-radv-a-PS5-winsys-on-AGC-without-DRM.patch"
 	"rebase-26.3.2.patch"
 	"0002-radv-ps5-the-console-s-GPU-GFX1013-with-AGC-s-rings.patch"
+	"rebase-26.3.2-0002.patch"
 	"0003-radv-ps5-report-what-the-GPU-can-do-and-nothing-it-c.patch"
 	"0004-radv-ps5-geometry-shaders-run-as-compute-with-transf.patch"
 	"0005-radv-ps5-placed-maps-ray-tracing-timestamps-and-spar.patch"
@@ -48,6 +49,7 @@ sha256sums=('a517285df253e605b5f5cb3ed600c2b2d44540e32ce46aa118d244bec89b103d'
 	    '4e3c89fc8559c3663d2f9299bef2809f7e6147fd8f81508b2f9633a9e05260ab'
 	    'b1fd6d4e1c63b20c267494a8c288c3aa9957cc8b73c5cf68d37bae8a7cbb3043'
 	    '55a16908578151a7e0e749b58e4df59f7d08e982bddf3485b0703682aa2f1ee0'
+	    'e1e66b8205fd97562f6f347222e8587ebaf323f5ba811d5135737764738ff596'
 	    '4865d3774f90dd7b44386f2409ffea66641cadc2fbdebd28d8619de123c63118'
 	    'c331fc5b7fd1e8b4d406e5daba8a755e23dc473d88a3205b0a2a5ee8e5850589'
 	    '4e2917727e809388ce00be1bc07ea27e685c0eaa735a3fb8a774d4723164f84a'
@@ -88,12 +90,16 @@ prepare() {
     local p
     for p in "${srcdir}"/[0-9][0-9][0-9][0-9]-*.patch; do
 	echo "Applying $(basename "$p")"
-	if [[ "$(basename "$p")" == "0001-radv-a-PS5-winsys-on-AGC-without-DRM.patch" && "${pkgver}" == "26.3.2" ]]; then
-	    # The first patch contains the complete PS5 changes but some context
-	    # moved in Mesa 26.3.2. Apply its matching hunks, then the narrow
-	    # version-specific follow-up for the rejected contexts.
+	if [[ "${pkgver}" == "26.3.2" && "$(basename "$p")" == "0001-radv-a-PS5-winsys-on-AGC-without-DRM.patch" ]]; then
+	    # Keep every context-matching PS5 hunk; adapt only rejects for Mesa 26.3.2.
 	    if ! patch --batch -Np1 -i "$p"; then
 		patch --batch -Np1 -i "${srcdir}/rebase-26.3.2.patch"
+		find . -type f -name '*.rej' -delete
+	    fi
+	elif [[ "${pkgver}" == "26.3.2" && "$(basename "$p")" == "0002-radv-ps5-the-console-s-GPU-GFX1013-with-AGC-s-rings.patch" ]]; then
+	    # Rebase the AddrLib microblock safety and NGG compiler-key hunks separately.
+	    if ! patch --batch -Np1 -i "$p"; then
+		patch --batch -Np1 -i "${srcdir}/rebase-26.3.2-0002.patch"
 		find . -type f -name '*.rej' -delete
 	    fi
 	else
@@ -139,7 +145,8 @@ build() {
 
     local build_id
     build_id=$(cat <(echo "${pkgver}") "${srcdir}"/[0-9][0-9][0-9][0-9]-*.patch \
-		   "${srcdir}/rebase-26.3.2.patch" | sha1sum | cut -d' ' -f1)
+		   "${srcdir}/rebase-26.3.2.patch" "${srcdir}/rebase-26.3.2-0002.patch" \
+		   | sha1sum | cut -d' ' -f1)
 
     ${MESON} setup builddir \
 	     -Ddefault_library=shared \
