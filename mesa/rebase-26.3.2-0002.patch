@@ -1,0 +1,101 @@
+--- a/src/amd/addrlib/src/core/addrswizzler.cpp
++++ b/src/amd/addrlib/src/core/addrswizzler.cpp
+@@ -41,6 +41,7 @@
+     m_blockBits(0),
+     m_blockSize(),
+     m_microBlockSize(),
++    m_microBlocksClean(FALSE),
+     m_microBlockBits(0),
+     m_maxExpandX(1),
+     m_bpeLog2(0),
+@@ -154,11 +155,35 @@
+     UINT_32 xMbMask = 0;
+     UINT_32 yMbMask = 0;
+     UINT_32 zMbMask = 0;
++    UINT_32 sMbMask = 0;
+     for (UINT_32 i = 0; i < 8; i++)
+     {
+         xMbMask |= m_bit[i].x;
+         yMbMask |= m_bit[i].y;
+         zMbMask |= m_bit[i].z;
++        sMbMask |= m_bit[i].s;
++    }
++    const UINT_32 rawXMbMask = xMbMask;
++    const UINT_32 rawYMbMask = yMbMask;
++    const UINT_32 rawZMbMask = zMbMask;
++    const UINT_32 microWidth = (rawXMbMask + 1) & ~rawXMbMask;
++    const UINT_32 microHeight = (rawYMbMask + 1) & ~rawYMbMask;
++    const UINT_32 microDepth = (rawZMbMask + 1) & ~rawZMbMask;
++    m_microBlocksClean =
++        rawXMbMask == (microWidth - 1) &&
++        rawYMbMask == (microHeight - 1) &&
++        rawZMbMask == (microDepth - 1) &&
++        sMbMask == 0 &&
++        ((microWidth * microHeight * microDepth) << m_bpeLog2) == 256;
++    for (UINT_32 i = 8; i < ADDR_MAX_EQUATION_BIT; i++)
++    {
++        if ((m_bit[i].x & rawXMbMask) ||
++            (m_bit[i].y & rawYMbMask) ||
++            (m_bit[i].z & rawZMbMask))
++        {
++            m_microBlocksClean = FALSE;
++            break;
++        }
+     }
+     // This magic bit fiddling only takes the lowest contiguous set of bits.
+     xMbMask = ((xMbMask + 1) & ~xMbMask) - 1;
+@@ -881,7 +906,7 @@
+     UINT_64 microSwKey = GetMicroSwKey(reinterpret_cast<const UINT_64*>(&m_bit[0]), m_microBlockBits);
+ #endif
+ 
+-    if (flags.blockMemcpy || flags.hybridMemcpy)
++    if (m_microBlocksClean && (flags.blockMemcpy || flags.hybridMemcpy))
+     {
+         static constexpr struct {
+             UINT_64                 blockCopyKey;
+@@ -1019,7 +1044,7 @@
+     ) const
+ {
+     UnalignedCopyMemImgFunc pfnRet = nullptr;
+-    if (flags.blockMemcpy || flags.hybridMemcpy)
++    if (m_microBlocksClean && (flags.blockMemcpy || flags.hybridMemcpy))
+     {
+         static constexpr struct {
+             UINT_64                 blockCopyKey;
+--- a/src/amd/vulkan/radv_device.c
++++ b/src/amd/vulkan/radv_device.c
+@@ -1234,6 +1234,7 @@
+             .use_ngg_culling = pdev->use_ngg_culling,
+             .nggc_max_ps_params = nggc_max_ps_params,
+             .no_ngg_gs = pdev->drirc.performance.disable_ngg_gs,
++            .no_legacy_gs = pdev->use_ngg && !pdev->info.has_legacy_gs,
+             .load_grid_size_from_user_sgpr = pdev->load_grid_size_from_user_sgpr,
+             .emulate_ngg_gs_query_pipeline_stat = pdev->emulate_ngg_gs_query_pipeline_stat,
+             .primitives_generated_query = primitives_generated_query,
+--- a/src/amd/vulkan/radv_shader.h
++++ b/src/amd/vulkan/radv_shader.h
+@@ -585,7 +585,7 @@
+       uint32_t nir_debug_info : 1;
+       uint32_t use_elf : 1;
+       uint32_t msrtss : 1;
+-      uint32_t padding : 24;
++      uint32_t padding : 23;
+ 
+       int32_t force_aniso;
+ 
+--- a/src/amd/vulkan/radv_shader_info.c
++++ b/src/amd/vulkan/radv_shader_info.c
+@@ -1398,8 +1398,12 @@
+       num_vertices_per_prim = mesa_vertices_per_prim(ngg_stage->nir->info.gs.output_primitive);
+    }
+ 
+-   ngg_stage->info.has_ngg_culling = radv_consider_culling(compiler_info, ngg_stage->nir, ps_inputs_read,
+-                                                           num_vertices_per_prim, &ngg_stage->info, gfx_state);
++   /* A merged shader compiled separately (an unlinked NGG GS where no legacy GS
++    * can run) declares no culling arguments. */
++   ngg_stage->info.has_ngg_culling =
++      !ngg_stage->info.merged_shader_compiled_separately &&
++      radv_consider_culling(compiler_info, ngg_stage->nir, ps_inputs_read,
++                            num_vertices_per_prim, &ngg_stage->info, gfx_state);
+ 
+    if (ngg_stage->stage != MESA_SHADER_GEOMETRY) {

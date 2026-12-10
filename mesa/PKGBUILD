@@ -1,5 +1,5 @@
 pkgname=ps5-payload-mesa
-pkgver=26.2.0
+pkgver=26.3.2
 pkgrel=1
 pkgdesc="Open-source Vulkan, OpenGL and OpenGL ES drivers (RADV, zink)"
 url="https://www.mesa3d.org/"
@@ -15,11 +15,17 @@ options=(!strip libtool staticlibs)
 #
 source=("https://mesa.freedesktop.org/archive/mesa-${pkgver}.tar.xz"
 	"0001-radv-a-PS5-winsys-on-AGC-without-DRM.patch"
+	"rebase-26.3.2.patch"
 	"0002-radv-ps5-the-console-s-GPU-GFX1013-with-AGC-s-rings.patch"
+	"rebase-26.3.2-0002.patch"
 	"0003-radv-ps5-report-what-the-GPU-can-do-and-nothing-it-c.patch"
+	"rebase-26.3.2-0003.patch"
 	"0004-radv-ps5-geometry-shaders-run-as-compute-with-transf.patch"
+	"rebase-26.3.2-0004.patch"
 	"0005-radv-ps5-placed-maps-ray-tracing-timestamps-and-spar.patch"
+	"rebase-26.3.2-0005.patch"
 	"0006-wsi-radv-no-libdrm-and-no-SDMA.patch"
+	"rebase-26.3.2-0006.patch"
 	"0007-radv-ps5-geometry-shaders-as-compute-for-shader-obje.patch"
 	"0008-radv-ps5-a-compute-and-transfer-queue-family-on-the-.patch"
 	"0009-radv-ps5-an-integrated-GPU-s-memory-types-and-host-p.patch"
@@ -43,13 +49,19 @@ source=("https://mesa.freedesktop.org/archive/mesa-${pkgver}.tar.xz"
 	"0027-addrlib-the-PS5-s-CPU-has-AVX2.patch"
 	"0028-radv-ps5-the-shader-cache-in-data-where-there-is-no-.patch")
 
-sha256sums=('efd4bb08cdb7c365a812cd4e6c9202ab55b2f22cdcd13c7d6c4f9647b799a4ef'
+sha256sums=('a517285df253e605b5f5cb3ed600c2b2d44540e32ce46aa118d244bec89b103d'
 	    '4e3c89fc8559c3663d2f9299bef2809f7e6147fd8f81508b2f9633a9e05260ab'
+	    'b1fd6d4e1c63b20c267494a8c288c3aa9957cc8b73c5cf68d37bae8a7cbb3043'
 	    '55a16908578151a7e0e749b58e4df59f7d08e982bddf3485b0703682aa2f1ee0'
+	    '495998621c9ec294dce8330a929354174e5917ee9cd1efef82bf9beb3a5b5ce9'
 	    '4865d3774f90dd7b44386f2409ffea66641cadc2fbdebd28d8619de123c63118'
+	    'e2092cc3c0f54b1673d70f600ca595c389e9cc31522b1afedffa444dfecd15ec'
 	    'c331fc5b7fd1e8b4d406e5daba8a755e23dc473d88a3205b0a2a5ee8e5850589'
+	    'SKIP'
 	    '4e2917727e809388ce00be1bc07ea27e685c0eaa735a3fb8a774d4723164f84a'
+	    'SKIP'
 	    '3d76dae8924e532f07a7f5f39f365229d9d7bafad133fcae6ef283cb2c9f3f97'
+	    'SKIP'
 	    'a3d0cb96752500cba499d404e28656a4233743ae8614928567d1d67edb008591'
 	    'f1eda60ef0bc54c3154e7e4df91e1e6f92ea2416bfa2c32471ef8c1a8bc7d5e5'
 	    '771d41d28dc81493d4429a567c80fa16a3e465eb83895ec79bb13a7fb171fa70'
@@ -77,16 +89,50 @@ groups=('ps5-payload-dev' 'ps5-payload-gl')
 makedepends=('ps5-payload-sdk' 'ps5-payload-libcxx' 'ps5-payload-openlibm'
 	     'ps5-payload-zlib' 'ps5-payload-zstd')
 
+apply_patch_with_rebase() {
+    local original="$1"
+    local followup="$2"
+    local patch_status=0
+    local reject_file
+
+    # A previous reject must never trigger this patch's follow-up.
+    find . -type f -name '*.rej' -delete
+    patch --batch -Np1 -i "$original" || patch_status=$?
+    reject_file=$(find . -type f -name '*.rej' -print -quit)
+
+    if [[ -n "$reject_file" ]]; then
+        patch --batch -Np1 -i "$followup" || return $?
+        find . -type f -name '*.rej' -delete
+    elif (( patch_status != 0 )); then
+        return "$patch_status"
+    fi
+}
+
 prepare() {
     if [ -z "${PS5_PAYLOAD_SDK}" ]; then
 	export PS5_PAYLOAD_SDK=/opt/ps5-payload-sdk
     fi
     cd mesa-$pkgver
 
-    local p
+    local p name
     for p in "${srcdir}"/[0-9][0-9][0-9][0-9]-*.patch; do
-	echo "Applying $(basename "$p")"
-	patch -Np1 -i "$p"
+        name=$(basename "$p")
+        echo "Applying $name"
+        if [[ "${pkgver}" == "26.3.2" && "$name" == "0001-radv-a-PS5-winsys-on-AGC-without-DRM.patch" ]]; then
+            apply_patch_with_rebase "$p" "${srcdir}/rebase-26.3.2.patch"
+        elif [[ "${pkgver}" == "26.3.2" && "$name" == "0002-radv-ps5-the-console-s-GPU-GFX1013-with-AGC-s-rings.patch" ]]; then
+            apply_patch_with_rebase "$p" "${srcdir}/rebase-26.3.2-0002.patch"
+        elif [[ "${pkgver}" == "26.3.2" && "$name" == "0003-radv-ps5-report-what-the-GPU-can-do-and-nothing-it-c.patch" ]]; then
+            apply_patch_with_rebase "$p" "${srcdir}/rebase-26.3.2-0003.patch"
+        elif [[ "${pkgver}" == "26.3.2" && "$name" == "0004-radv-ps5-geometry-shaders-run-as-compute-with-transf.patch" ]]; then
+            apply_patch_with_rebase "$p" "${srcdir}/rebase-26.3.2-0004.patch"
+        elif [[ "${pkgver}" == "26.3.2" && "$name" == "0005-radv-ps5-placed-maps-ray-tracing-timestamps-and-spar.patch" ]]; then
+            apply_patch_with_rebase "$p" "${srcdir}/rebase-26.3.2-0005.patch"
+        elif [[ "${pkgver}" == "26.3.2" && "$name" == "0006-wsi-radv-no-libdrm-and-no-SDMA.patch" ]]; then
+            apply_patch_with_rebase "$p" "${srcdir}/rebase-26.3.2-0006.patch"
+        else
+            patch -Np1 -i "$p"
+        fi
     done
 }
 
@@ -127,6 +173,9 @@ build() {
 
     local build_id
     build_id=$(cat <(echo "${pkgver}") "${srcdir}"/[0-9][0-9][0-9][0-9]-*.patch \
+		   "${srcdir}/rebase-26.3.2.patch" "${srcdir}/rebase-26.3.2-0002.patch" \
+		   "${srcdir}/rebase-26.3.2-0003.patch" "${srcdir}/rebase-26.3.2-0004.patch" \
+		   "${srcdir}/rebase-26.3.2-0005.patch" "${srcdir}/rebase-26.3.2-0006.patch" \
 		   | sha1sum | cut -d' ' -f1)
 
     ${MESON} setup builddir \

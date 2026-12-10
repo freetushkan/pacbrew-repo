@@ -1,0 +1,43 @@
+--- a/src/amd/compiler/aco_spill.cpp
++++ b/src/amd/compiler/aco_spill.cpp
+@@ -1415,7 +1415,7 @@
+       Instruction* instr =
+          bld.ds(aco_opcode::ds_write_addtid_b32, bld.m0(ctx.lds_m0_zero), temp, lds_offset);
+       instr->ds().sync = memory_sync_info(storage_vgpr_spill, semantic_private);
+-   } else if (ctx.program->gfx_level >= GFX9) {
++   } else if (!ctx.program->dev.mubuf_scratch) {
+       bld.scratch(aco_opcode::scratch_store_dword, Operand(v1), ctx.scratch_rsrc, temp, offset,
+                   memory_sync_info(storage_vgpr_spill, semantic_private));
+    } else {
+@@ -1485,7 +1485,7 @@
+       Instruction* instr =
+          bld.ds(aco_opcode::ds_read_addtid_b32, def, bld.m0(ctx.lds_m0_zero), lds_offset);
+       instr->ds().sync = memory_sync_info(storage_vgpr_spill, semantic_private);
+-   } else if (ctx.program->gfx_level >= GFX9) {
++   } else if (!ctx.program->dev.mubuf_scratch) {
+       bld.scratch(aco_opcode::scratch_load_dword, def, Operand(v1), ctx.scratch_rsrc, offset,
+                   memory_sync_info(storage_vgpr_spill, semantic_private));
+    } else {
+--- a/src/amd/vulkan/radv_device.c
++++ b/src/amd/vulkan/radv_device.c
+@@ -1530,7 +1530,7 @@
+     * RADV_FORCE_VRS is mainly for testing.
+     */
+    if (pdev->info.gfx_level >= GFX10_3) {
+-      if (pdev->info.gfx_level == GFX10_3 && !pdev->info.has_dedicated_vram &&
++      if (pdev->info.gfx_level == GFX10_3 && pdev->info.has_vrs && !pdev->info.has_dedicated_vram &&
+           os_get_option("RADV_FORCE_VRS_CONFIG_FILE")) {
+          const char *file = radv_get_force_vrs_config_file();
+ 
+--- a/src/amd/vulkan/radv_physical_device.c
++++ b/src/amd/vulkan/radv_physical_device.c
+@@ -62,8 +62,8 @@
+    const struct radv_instance *instance = radv_physical_device_instance(pdev);
+ 
+    /* SQTT / SPM interfere with the register states for perf counters. */
+-   return pdev->info.gfx_level >= GFX10_3 && pdev->info.gfx_level <= GFX12 &&
+-          !(instance->vk.trace_mode & RADV_TRACE_MODE_RGP);
++   return pdev->info.has_perf_counters && pdev->info.gfx_level >= GFX10_3 &&
++          pdev->info.gfx_level <= GFX12 && !(instance->vk.trace_mode & RADV_TRACE_MODE_RGP);
+ }
+

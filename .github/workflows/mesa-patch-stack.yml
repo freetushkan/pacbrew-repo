@@ -1,0 +1,62 @@
+name: PS5 Mesa patch stack
+
+on:
+  pull_request:
+    paths:
+      - "mesa/**"
+      - ".github/workflows/mesa-patch-stack.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  apply-patches:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install makepkg tooling
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            makepkg pacman-package-manager patch xz-utils git fakeroot libarchive-tools
+
+      - name: Verify source checksum and apply all PS5 patches
+        run: |
+          cd mesa
+          sha256sum rebase-26.3.2-*.patch
+          makepkg --noconfirm --nodeps --nobuild --cleanbuild
+
+      - name: Collect original and partially patched context
+        if: failure()
+        run: |
+          set -euo pipefail
+          root="mesa/src/mesa-26.3.2"
+          archive="mesa/src/mesa-26.3.2.tar.xz"
+          context="/tmp/mesa-26.3.2-context"
+          mkdir -p "$context/original" "$context/partial" "$context/rejects"
+          while IFS= read -r reject; do
+            relative="${reject#"$root"/}"
+            file="${relative%.rej}"
+            mkdir -p "$context/original/$(dirname "$file")" \
+                     "$context/partial/$(dirname "$file")" \
+                     "$context/rejects/$(dirname "$file")"
+            bsdtar -xOf "$archive" "mesa-26.3.2/$file" > "$context/original/$file"
+            cp "$root/$file" "$context/partial/$file"
+            cp "$reject" "$context/rejects/$relative"
+          done < <(find "$root" -type f -name '*.rej' -print)
+          cp mesa/*.patch "$context/"
+          tar -czf mesa/mesa-26.3.2-context.tar.gz -C "$context" .
+
+      - name: Upload rejected patch hunks
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mesa-26.3.2-patch-rejects
+          path: |
+            mesa/src/mesa-26.3.2/*.rej
+            mesa/src/mesa-26.3.2/**/*.rej
+            mesa/mesa-26.3.2-context.tar.gz
+          if-no-files-found: warn
+          retention-days: 7
