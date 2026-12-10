@@ -26,3 +26,14 @@ jobs:
         run: |
           cd mesa
           makepkg --noconfirm --nodeps --nobuild --cleanbuild
+
+      - name: Upload rejected patch hunks
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mesa-26.3.2-patch-rejects
+          path: |
+            mesa/src/mesa-26.3.2/*.rej
+            mesa/src/mesa-26.3.2/**/*.rej
+          if-no-files-found: warn
+          retention-days: 7
