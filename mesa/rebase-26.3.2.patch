@@ -1,0 +1,298 @@
+diff --git a/meson.build b/meson.build
+--- a/meson.build
++++ b/meson.build
+@@ -799,7 +799,7 @@
+   },
+   'amdgpu': {
+     'version': '2.4.133',
+-    'enabled': (with_amd_vk and not with_platform_windows) or with_gallium_radeonsi,
++    'enabled': (with_amd_vk and not amd_no_drm) or with_gallium_radeonsi,
+   },
+ }
+ 
+diff --git a/src/amd/vulkan/meson.build b/src/amd/vulkan/meson.build
+--- a/src/amd/vulkan/meson.build
++++ b/src/amd/vulkan/meson.build
+@@ -287,34 +287,45 @@
+   radv_flags += '-DRADV_U_TRACE=1'
+ endif
+ 
+-libvulkan_radeon = shared_library(
+-  'vulkan_radeon',
+-  [libradv_files, radv_entrypoints, radv_drirc, sha1_h, bvh_spv, radv_annotate_layer],
+-  vs_module_defs : vulkan_api_def,
+-  include_directories : [
++_radv_target = {
++  'include_directories' : [
+     inc_include, inc_src, inc_amd, inc_amd_common, inc_amd_common_llvm,
+     inc_util, inc_virtio_gpu
+   ],
+-  link_with : [
++  'link_with' : [
+     libamd_common, libamd_common_llvm, libamdgpu_addrlib,
+   ],
+-  dependencies : [
++  'dependencies' : [
+     dep_llvm, dep_libdrm_amdgpu, dep_thread, dep_elf, dep_dl, dep_m,
+     dep_valgrind, radv_deps, idep_aco,
+     idep_mesautil, idep_nir, idep_vulkan_util, idep_vulkan_wsi,
+     idep_vulkan_runtime, idep_amd_generated_headers, idep_xmlconfig,
+     idep_radv_tracepoints,
+   ],
+-  c_args : [no_override_init_args, radv_flags, c_msvc_compat_args],
+-  cpp_args : [radv_flags, cpp_msvc_compat_args],
+-  link_args : [
+-    ld_args_build_id, ld_args_bsymbolic, ld_args_gc_sections, vulkan_icd_link_args,
+-  ],
+-  link_depends : vulkan_icd_link_depends,
+-  gnu_symbol_visibility : 'hidden',
+-  name_prefix : host_machine.system() == 'windows' ? '' : [],
+-  install : true,
+-)
++  'c_args' : [no_override_init_args, radv_flags, c_msvc_compat_args],
++  'cpp_args' : [radv_flags, cpp_msvc_compat_args],
++  'gnu_symbol_visibility' : 'hidden',
++  'install' : true,
++}
++_radv_sources = [libradv_files, radv_entrypoints, radv_drirc, sha1_h, bvh_spv, radv_annotate_layer]
++
++# A PS5 title cannot load a shared library, so the console build is an archive
++# the title links; the host build of the PS5 winsys stays a loadable ICD.
++if with_radv_ps5 and get_option('default_library') == 'static'
++  libvulkan_radeon = static_library('vulkan_radeon', _radv_sources, kwargs : _radv_target)
++else
++  libvulkan_radeon = shared_library(
++    'vulkan_radeon',
++    _radv_sources,
++    vs_module_defs : vulkan_api_def,
++    link_args : [
++      ld_args_build_id, ld_args_bsymbolic, ld_args_gc_sections, vulkan_icd_link_args,
++    ],
++    link_depends : vulkan_icd_link_depends,
++    name_prefix : host_machine.system() == 'windows' ? '' : [],
++    kwargs : _radv_target,
++  )
++endif
+ 
+ if with_symbols_check
+   test(
+diff --git a/src/amd/vulkan/radv_cmd_buffer.c b/src/amd/vulkan/radv_cmd_buffer.c
+--- a/src/amd/vulkan/radv_cmd_buffer.c
++++ b/src/amd/vulkan/radv_cmd_buffer.c
+@@ -10986,13 +10986,69 @@
+    radv_meta_end(cmd_buffer);
+ }
+ 
++/* The render area's registers and the framebuffer: what beginning a render pass writes. */
++static void
++radv_emit_rendering_area(struct radv_cmd_buffer *cmd_buffer)
++{
++   struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
++   const struct radv_physical_device *pdev = radv_device_physical(device);
++   const struct radv_rendering_state *render = &cmd_buffer->state.render;
++   struct radv_cmd_stream *cs = cmd_buffer->cs;
++   const VkExtent2D screen_scissor = render->screen_scissor;
++   const bool disable_constant_encode_ac01 = render->dcc_disable_constant_encode_ac01;
++
++   const uint32_t minx = render->area.offset.x;
++   const uint32_t miny = render->area.offset.y;
++   const uint32_t maxx = minx + render->area.extent.width;
++   const uint32_t maxy = miny + render->area.extent.height;
++
++   radeon_check_space(device->ws, cs->b, 10);
++
++   radeon_begin(cs);
++   if (pdev->info.gfx_level >= GFX12) {
++      gfx12_begin_context_regs();
++      gfx12_set_context_reg(R_028204_PA_SC_WINDOW_SCISSOR_TL, S_028204_TL_X(minx) | S_028204_TL_Y_GFX12(miny));
++      gfx12_set_context_reg(R_028208_PA_SC_WINDOW_SCISSOR_BR,
++                            S_028208_BR_X(maxx - 1) | S_028208_BR_Y(maxy - 1)); /* inclusive */
++      gfx12_set_context_reg(R_028184_PA_SC_SCREEN_SCISSOR_BR,
++                            S_028184_BR_X(screen_scissor.width) | S_028184_BR_Y(screen_scissor.height));
++      gfx12_end_context_regs();
++   } else if (pdev->info.has_set_context_pairs_packed) {
++      gfx11_begin_packed_context_regs();
++      gfx11_set_context_reg(R_028204_PA_SC_WINDOW_SCISSOR_TL, S_028204_TL_X(minx) | S_028204_TL_Y_GFX6(miny));
++      gfx11_set_context_reg(R_028208_PA_SC_WINDOW_SCISSOR_BR, S_028208_BR_X(maxx) | S_028208_BR_Y(maxy));
++      gfx11_set_context_reg(R_028034_PA_SC_SCREEN_SCISSOR_BR,
++                            S_028034_BR_X(screen_scissor.width) | S_028034_BR_Y(screen_scissor.height));
++      gfx11_end_packed_context_regs();
++   } else {
++      radeon_set_context_reg_seq(R_028204_PA_SC_WINDOW_SCISSOR_TL, 2);
++      radeon_emit(S_028204_TL_X(minx) | S_028204_TL_Y_GFX6(miny));
++      radeon_emit(S_028208_BR_X(maxx) | S_028208_BR_Y(maxy));
++      radeon_set_context_reg(R_028034_PA_SC_SCREEN_SCISSOR_BR,
++                             S_028034_BR_X(screen_scissor.width) | S_028034_BR_Y(screen_scissor.height));
++
++      if (pdev->info.gfx_level >= GFX8 && pdev->info.gfx_level < GFX11) {
++         const bool disable_constant_encode = pdev->info.has_dcc_constant_encode;
++         const uint8_t watermark = pdev->info.gfx_level >= GFX10 ? 6 : 4;
++
++         radeon_opt_set_context_reg(R_028424_CB_DCC_CONTROL, AC_TRACKED_CB_DCC_CONTROL,
++                                    S_028424_OVERWRITE_COMBINER_MRT_SHARING_DISABLE(pdev->info.gfx_level <= GFX9) |
++                                       S_028424_OVERWRITE_COMBINER_WATERMARK(watermark) |
++                                       S_028424_DISABLE_CONSTANT_ENCODE_AC01(disable_constant_encode_ac01) |
++                                       S_028424_DISABLE_CONSTANT_ENCODE_REG(disable_constant_encode));
++      }
++   }
++   radeon_end();
++
++   radv_emit_framebuffer_state(cmd_buffer);
++}
++
+ static void
+ radv_cmd_buffer_begin_rendering(struct radv_cmd_buffer *cmd_buffer, const VkRenderingInfo *pRenderingInfo)
+ {
+    struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
+    const struct radv_physical_device *pdev = radv_device_physical(device);
+    VkExtent2D screen_scissor = {pdev->image_props.max_dims.width, pdev->image_props.max_dims.height};
+-   struct radv_cmd_stream *cs = cmd_buffer->cs;
+    bool disable_constant_encode_ac01 = false;
+ 
+    assert(!cmd_buffer->state.render.active);
+@@ -11344,55 +11400,22 @@
+    if (pdev->info.gfx_level >= GFX12)
+       cmd_buffer->state.dirty |= RADV_CMD_DIRTY_GFX12_HIZ_WA_STATE | RADV_CMD_DIRTY_RAST_SAMPLES_STATE;
+ 
++   render->screen_scissor = screen_scissor;
++   render->dcc_disable_constant_encode_ac01 = disable_constant_encode_ac01;
++
+    radv_emit_fb_mip_change_flush(cmd_buffer);
+ 
+-   const uint32_t minx = render->area.offset.x;
+-   const uint32_t miny = render->area.offset.y;
+-   const uint32_t maxx = minx + render->area.extent.width;
+-   const uint32_t maxy = miny + render->area.extent.height;
++   /* A winsys that splits a submission starts the new part from reset state.
++    * A resumed rendering instance can therefore rely on the previous part's
++    * render-area registers only when the winsys does not split command streams.
++    */
++   if ((pRenderingInfo->flags & VK_RENDERING_RESUMING_BIT) && !device->ws->cs_split)
++      return;
++
++   radv_emit_rendering_area(cmd_buffer);
+ 
+    if (pRenderingInfo->flags & VK_RENDERING_RESUMING_BIT)
+       return;
+-
+-   radeon_check_space(device->ws, cs->b, 10);
+-
+-   radeon_begin(cs);
+-   if (pdev->info.gfx_level >= GFX12) {
+-      gfx12_begin_context_regs();
+-      gfx12_set_context_reg(R_028204_PA_SC_WINDOW_SCISSOR_TL, S_028204_TL_X(minx) | S_028204_TL_Y_GFX12(miny));
+-      gfx12_set_context_reg(R_028208_PA_SC_WINDOW_SCISSOR_BR,
+-                            S_028208_BR_X(maxx - 1) | S_028208_BR_Y(maxy - 1)); /* inclusive */
+-      gfx12_set_context_reg(R_028184_PA_SC_SCREEN_SCISSOR_BR,
+-                            S_028184_BR_X(screen_scissor.width) | S_028184_BR_Y(screen_scissor.height));
+-      gfx12_end_context_regs();
+-   } else if (pdev->info.has_set_context_pairs_packed) {
+-      gfx11_begin_packed_context_regs();
+-      gfx11_set_context_reg(R_028204_PA_SC_WINDOW_SCISSOR_TL, S_028204_TL_X(minx) | S_028204_TL_Y_GFX6(miny));
+-      gfx11_set_context_reg(R_028208_PA_SC_WINDOW_SCISSOR_BR, S_028208_BR_X(maxx) | S_028208_BR_Y(maxy));
+-      gfx11_set_context_reg(R_028034_PA_SC_SCREEN_SCISSOR_BR,
+-                            S_028034_BR_X(screen_scissor.width) | S_028034_BR_Y(screen_scissor.height));
+-      gfx11_end_packed_context_regs();
+-   } else {
+-      radeon_set_context_reg_seq(R_028204_PA_SC_WINDOW_SCISSOR_TL, 2);
+-      radeon_emit(S_028204_TL_X(minx) | S_028204_TL_Y_GFX6(miny));
+-      radeon_emit(S_028208_BR_X(maxx) | S_028208_BR_Y(maxy));
+-      radeon_set_context_reg(R_028034_PA_SC_SCREEN_SCISSOR_BR,
+-                             S_028034_BR_X(screen_scissor.width) | S_028034_BR_Y(screen_scissor.height));
+-
+-      if (pdev->info.gfx_level >= GFX8 && pdev->info.gfx_level < GFX11) {
+-         const bool disable_constant_encode = pdev->info.has_dcc_constant_encode;
+-         const uint8_t watermark = pdev->info.gfx_level >= GFX10 ? 6 : 4;
+-
+-         radeon_opt_set_context_reg(R_028424_CB_DCC_CONTROL, AC_TRACKED_CB_DCC_CONTROL,
+-                                    S_028424_OVERWRITE_COMBINER_MRT_SHARING_DISABLE(pdev->info.gfx_level <= GFX9) |
+-                                       S_028424_OVERWRITE_COMBINER_WATERMARK(watermark) |
+-                                       S_028424_DISABLE_CONSTANT_ENCODE_AC01(disable_constant_encode_ac01) |
+-                                       S_028424_DISABLE_CONSTANT_ENCODE_REG(disable_constant_encode));
+-      }
+-   }
+-   radeon_end();
+-
+-   radv_emit_framebuffer_state(cmd_buffer);
+ 
+    radv_cmd_buffer_clear_rendering(cmd_buffer, pRenderingInfo);
+ }
+@@ -11492,63 +11515,6 @@
+ 
+    if (need_resolve)
+       radv_cmd_buffer_resolve_rendering(cmd_buffer, &rendering_info);
+-}
+-
+-/* The render area's registers and the framebuffer: what beginning a render pass writes. */
+-static void
+-radv_emit_rendering_area(struct radv_cmd_buffer *cmd_buffer)
+-{
+-   struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
+-   const struct radv_physical_device *pdev = radv_device_physical(device);
+-   const struct radv_rendering_state *render = &cmd_buffer->state.render;
+-   struct radv_cmd_stream *cs = cmd_buffer->cs;
+-   const VkExtent2D screen_scissor = render->screen_scissor;
+-   const bool disable_constant_encode_ac01 = render->dcc_disable_constant_encode_ac01;
+-
+-   const uint32_t minx = render->area.offset.x;
+-   const uint32_t miny = render->area.offset.y;
+-   const uint32_t maxx = minx + render->area.extent.width;
+-   const uint32_t maxy = miny + render->area.extent.height;
+-
+-   radeon_check_space(device->ws, cs->b, 10);
+-
+-   radeon_begin(cs);
+-   if (pdev->info.gfx_level >= GFX12) {
+-      gfx12_begin_context_regs();
+-      gfx12_set_context_reg(R_028204_PA_SC_WINDOW_SCISSOR_TL, S_028204_TL_X(minx) | S_028204_TL_Y_GFX12(miny));
+-      gfx12_set_context_reg(R_028208_PA_SC_WINDOW_SCISSOR_BR,
+-                            S_028208_BR_X(maxx - 1) | S_028208_BR_Y(maxy - 1)); /* inclusive */
+-      gfx12_set_context_reg(R_028184_PA_SC_SCREEN_SCISSOR_BR,
+-                            S_028184_BR_X(screen_scissor.width) | S_028184_BR_Y(screen_scissor.height));
+-      gfx12_end_context_regs();
+-   } else if (pdev->info.has_set_context_pairs_packed) {
+-      gfx11_begin_packed_context_regs();
+-      gfx11_set_context_reg(R_028204_PA_SC_WINDOW_SCISSOR_TL, S_028204_TL_X(minx) | S_028204_TL_Y_GFX6(miny));
+-      gfx11_set_context_reg(R_028208_PA_SC_WINDOW_SCISSOR_BR, S_028208_BR_X(maxx) | S_028208_BR_Y(maxy));
+-      gfx11_set_context_reg(R_028034_PA_SC_SCREEN_SCISSOR_BR,
+-                            S_028034_BR_X(screen_scissor.width) | S_028034_BR_Y(screen_scissor.height));
+-      gfx11_end_packed_context_regs();
+-   } else {
+-      radeon_set_context_reg_seq(R_028204_PA_SC_WINDOW_SCISSOR_TL, 2);
+-      radeon_emit(S_028204_TL_X(minx) | S_028204_TL_Y_GFX6(miny));
+-      radeon_emit(S_028208_BR_X(maxx) | S_028208_BR_Y(maxy));
+-      radeon_set_context_reg(R_028034_PA_SC_SCREEN_SCISSOR_BR,
+-                             S_028034_BR_X(screen_scissor.width) | S_028034_BR_Y(screen_scissor.height));
+-
+-      if (pdev->info.gfx_level >= GFX8 && pdev->info.gfx_level < GFX11) {
+-         const bool disable_constant_encode = pdev->info.has_dcc_constant_encode;
+-         const uint8_t watermark = pdev->info.gfx_level >= GFX10 ? 6 : 4;
+-
+-         radeon_set_context_reg(R_028424_CB_DCC_CONTROL,
+-                                S_028424_OVERWRITE_COMBINER_MRT_SHARING_DISABLE(pdev->info.gfx_level <= GFX9) |
+-                                   S_028424_OVERWRITE_COMBINER_WATERMARK(watermark) |
+-                                   S_028424_DISABLE_CONSTANT_ENCODE_AC01(disable_constant_encode_ac01) |
+-                                   S_028424_DISABLE_CONSTANT_ENCODE_REG(disable_constant_encode));
+-      }
+-   }
+-   radeon_end();
+-
+-   radv_emit_framebuffer_state(cmd_buffer);
+ }
+ 
+ VKAPI_ATTR void VKAPI_CALL
+diff --git a/src/amd/vulkan/radv_instance.c b/src/amd/vulkan/radv_instance.c
+--- a/src/amd/vulkan/radv_instance.c
++++ b/src/amd/vulkan/radv_instance.c
+@@ -285,6 +285,12 @@
+    simple_mtx_init(&instance->shader_dump_mtx, mtx_plain);
+ 
+    parse_debug_bitset(os_get_option("RADV_DEBUG"), radv_debug_options, instance->debug_flags);
++#ifdef RADV_PS5
++   /* The console faults an INDIRECT_BUFFER into title memory. Emit graphics
++    * preambles inline rather than chaining indirect buffers.
++    */
++   BITSET_SET(instance->debug_flags, RADV_DEBUG_NO_IB_CHAINING);
++#endif
+    instance->perftest_flags = parse_debug_string(os_get_option("RADV_PERFTEST"), radv_perftest_options);
+    instance->experimental_flags = parse_debug_string(os_get_option("RADV_PERFTEST"), radv_perftest_options);
