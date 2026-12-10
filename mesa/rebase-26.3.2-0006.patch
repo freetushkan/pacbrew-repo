@@ -1,0 +1,7 @@
+diff --git a/src/amd/vulkan/radv_wsi.c b/src/amd/vulkan/radv_wsi.c
+--- a/src/amd/vulkan/radv_wsi.c
++++ b/src/amd/vulkan/radv_wsi.c
+@@ -54,1 +54,2 @@
+-   if (pdev->info.gfx_level >= GFX9 && !RADV_DEBUG(instance, NO_DMA_BLIT)) {
++   if (pdev->info.gfx_level >= GFX9 && pdev->info.ip[AMD_IP_SDMA].num_queues > 0 &&
++       pdev->info.sdma_ip_version != SDMA_UNKNOWN && !RADV_DEBUG(instance, NO_DMA_BLIT)) {

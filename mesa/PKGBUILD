@@ -25,6 +25,7 @@ source=("https://mesa.freedesktop.org/archive/mesa-${pkgver}.tar.xz"
 	"0005-radv-ps5-placed-maps-ray-tracing-timestamps-and-spar.patch"
 	"rebase-26.3.2-0005.patch"
 	"0006-wsi-radv-no-libdrm-and-no-SDMA.patch"
+	"rebase-26.3.2-0006.patch"
 	"0007-radv-ps5-geometry-shaders-as-compute-for-shader-obje.patch"
 	"0008-radv-ps5-a-compute-and-transfer-queue-family-on-the-.patch"
 	"0009-radv-ps5-an-integrated-GPU-s-memory-types-and-host-p.patch"
@@ -60,6 +61,7 @@ sha256sums=('a517285df253e605b5f5cb3ed600c2b2d44540e32ce46aa118d244bec89b103d'
 	    '4e2917727e809388ce00be1bc07ea27e685c0eaa735a3fb8a774d4723164f84a'
 	    'SKIP'
 	    '3d76dae8924e532f07a7f5f39f365229d9d7bafad133fcae6ef283cb2c9f3f97'
+	    'SKIP'
 	    'a3d0cb96752500cba499d404e28656a4233743ae8614928567d1d67edb008591'
 	    'f1eda60ef0bc54c3154e7e4df91e1e6f92ea2416bfa2c32471ef8c1a8bc7d5e5'
 	    '771d41d28dc81493d4429a567c80fa16a3e465eb83895ec79bb13a7fb171fa70'
@@ -126,6 +128,8 @@ prepare() {
             apply_patch_with_rebase "$p" "${srcdir}/rebase-26.3.2-0004.patch"
         elif [[ "${pkgver}" == "26.3.2" && "$name" == "0005-radv-ps5-placed-maps-ray-tracing-timestamps-and-spar.patch" ]]; then
             apply_patch_with_rebase "$p" "${srcdir}/rebase-26.3.2-0005.patch"
+        elif [[ "${pkgver}" == "26.3.2" && "$name" == "0006-wsi-radv-no-libdrm-and-no-SDMA.patch" ]]; then
+            apply_patch_with_rebase "$p" "${srcdir}/rebase-26.3.2-0006.patch"
         else
             patch -Np1 -i "$p"
         fi
@@ -171,7 +175,8 @@ build() {
     build_id=$(cat <(echo "${pkgver}") "${srcdir}"/[0-9][0-9][0-9][0-9]-*.patch \
 		   "${srcdir}/rebase-26.3.2.patch" "${srcdir}/rebase-26.3.2-0002.patch" \
 		   "${srcdir}/rebase-26.3.2-0003.patch" "${srcdir}/rebase-26.3.2-0004.patch" \
-		   "${srcdir}/rebase-26.3.2-0005.patch" | sha1sum | cut -d' ' -f1)
+		   "${srcdir}/rebase-26.3.2-0005.patch" "${srcdir}/rebase-26.3.2-0006.patch" \
+		   | sha1sum | cut -d' ' -f1)
 
     ${MESON} setup builddir \
 	     -Ddefault_library=shared \
