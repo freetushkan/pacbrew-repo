@@ -1,0 +1,28 @@
+name: PS5 Mesa patch stack
+
+on:
+  pull_request:
+    paths:
+      - "mesa/**"
+      - ".github/workflows/mesa-patch-stack.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  apply-patches:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install makepkg tooling
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            makepkg pacman-package-manager patch xz-utils git fakeroot
+
+      - name: Verify source checksum and apply all PS5 patches
+        run: |
+          cd mesa
+          makepkg --noconfirm --nodeps --nobuild --cleanbuild

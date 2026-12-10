@@ -1,5 +1,5 @@
 pkgname=ps5-payload-mesa
-pkgver=26.2.0
+pkgver=26.3.2
 pkgrel=1
 pkgdesc="Open-source Vulkan, OpenGL and OpenGL ES drivers (RADV, zink)"
 url="https://www.mesa3d.org/"
@@ -43,7 +43,7 @@ source=("https://mesa.freedesktop.org/archive/mesa-${pkgver}.tar.xz"
 	"0027-addrlib-the-PS5-s-CPU-has-AVX2.patch"
 	"0028-radv-ps5-the-shader-cache-in-data-where-there-is-no-.patch")
 
-sha256sums=('efd4bb08cdb7c365a812cd4e6c9202ab55b2f22cdcd13c7d6c4f9647b799a4ef'
+sha256sums=('a517285df253e605b5f5cb3ed600c2b2d44540e32ce46aa118d244bec89b103d'
 	    '4e3c89fc8559c3663d2f9299bef2809f7e6147fd8f81508b2f9633a9e05260ab'
 	    '55a16908578151a7e0e749b58e4df59f7d08e982bddf3485b0703682aa2f1ee0'
 	    '4865d3774f90dd7b44386f2409ffea66641cadc2fbdebd28d8619de123c63118'
