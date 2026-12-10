@@ -27,6 +27,33 @@ jobs:
           cd mesa
           makepkg --noconfirm --nodeps --nobuild --cleanbuild
 
+      - name: Collect original and partially patched context
+        if: failure()
+        run: |
+          set -euo pipefail
+          root="mesa/src/mesa-26.3.2"
+          archive="mesa/src/mesa-26.3.2.tar.xz"
+          context="/tmp/mesa-26.3.2-context"
+          mkdir -p "$context/original" "$context/partial" "$context/rejects"
+          files=(
+            meson.build
+            src/amd/vulkan/meson.build
+            src/amd/vulkan/radv_cmd_buffer.c
+            src/amd/vulkan/radv_instance.c
+            src/amd/vulkan/radv_physical_device.c
+          )
+          for file in "${files[@]}"; do
+            mkdir -p "$context/original/$(dirname "$file")" "$context/partial/$(dirname "$file")"
+            bsdtar -xOf "$archive" "mesa-26.3.2/$file" > "$context/original/$file"
+            cp "$root/$file" "$context/partial/$file"
+            if [[ -f "$root/$file.rej" ]]; then
+              mkdir -p "$context/rejects/$(dirname "$file")"
+              cp "$root/$file.rej" "$context/rejects/$file.rej"
+            fi
+          done
+          cp mesa/0001-radv-a-PS5-winsys-on-AGC-without-DRM.patch "$context/"
+          tar -czf mesa/mesa-26.3.2-context.tar.gz -C "$context" .
+
       - name: Upload rejected patch hunks
         if: failure()
         uses: actions/upload-artifact@v4
@@ -35,5 +62,6 @@ jobs:
           path: |
             mesa/src/mesa-26.3.2/*.rej
             mesa/src/mesa-26.3.2/**/*.rej
+            mesa/mesa-26.3.2-context.tar.gz
           if-no-files-found: warn
           retention-days: 7
