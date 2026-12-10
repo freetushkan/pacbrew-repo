@@ -21,6 +21,7 @@ source=("https://mesa.freedesktop.org/archive/mesa-${pkgver}.tar.xz"
 	"0003-radv-ps5-report-what-the-GPU-can-do-and-nothing-it-c.patch"
 	"rebase-26.3.2-0003.patch"
 	"0004-radv-ps5-geometry-shaders-run-as-compute-with-transf.patch"
+	"rebase-26.3.2-0004.patch"
 	"0005-radv-ps5-placed-maps-ray-tracing-timestamps-and-spar.patch"
 	"0006-wsi-radv-no-libdrm-and-no-SDMA.patch"
 	"0007-radv-ps5-geometry-shaders-as-compute-for-shader-obje.patch"
@@ -54,6 +55,7 @@ sha256sums=('a517285df253e605b5f5cb3ed600c2b2d44540e32ce46aa118d244bec89b103d'
 	    '4865d3774f90dd7b44386f2409ffea66641cadc2fbdebd28d8619de123c63118'
 	    'SKIP'
 	    'c331fc5b7fd1e8b4d406e5daba8a755e23dc473d88a3205b0a2a5ee8e5850589'
+	    'SKIP'
 	    '4e2917727e809388ce00be1bc07ea27e685c0eaa735a3fb8a774d4723164f84a'
 	    '3d76dae8924e532f07a7f5f39f365229d9d7bafad133fcae6ef283cb2c9f3f97'
 	    'a3d0cb96752500cba499d404e28656a4233743ae8614928567d1d67edb008591'
@@ -110,6 +112,12 @@ prepare() {
 		patch --batch -Np1 -i "${srcdir}/rebase-26.3.2-0003.patch"
 		find . -type f -name '*.rej' -delete
 	    fi
+	elif [[ "${pkgver}" == "26.3.2" && "$(basename "$p")" == "0004-radv-ps5-geometry-shaders-run-as-compute-with-transf.patch" ]]; then
+	    # Rebase GS-as-compute entry points, query flags and compute user-data slots.
+	    if ! patch --batch -Np1 -i "$p"; then
+		patch --batch -Np1 -i "${srcdir}/rebase-26.3.2-0004.patch"
+		find . -type f -name '*.rej' -delete
+	    fi
 	else
 	    patch -Np1 -i "$p"
 	fi
@@ -154,7 +162,8 @@ build() {
     local build_id
     build_id=$(cat <(echo "${pkgver}") "${srcdir}"/[0-9][0-9][0-9][0-9]-*.patch \
 		   "${srcdir}/rebase-26.3.2.patch" "${srcdir}/rebase-26.3.2-0002.patch" \
-		   "${srcdir}/rebase-26.3.2-0003.patch" | sha1sum | cut -d' ' -f1)
+		   "${srcdir}/rebase-26.3.2-0003.patch" "${srcdir}/rebase-26.3.2-0004.patch" \
+		   | sha1sum | cut -d' ' -f1)
 
     ${MESON} setup builddir \
 	     -Ddefault_library=shared \
