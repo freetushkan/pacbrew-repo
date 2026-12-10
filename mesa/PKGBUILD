@@ -55,7 +55,7 @@ sha256sums=('a517285df253e605b5f5cb3ed600c2b2d44540e32ce46aa118d244bec89b103d'
 	    '4865d3774f90dd7b44386f2409ffea66641cadc2fbdebd28d8619de123c63118'
 	    'e2092cc3c0f54b1673d70f600ca595c389e9cc31522b1afedffa444dfecd15ec'
 	    'c331fc5b7fd1e8b4d406e5daba8a755e23dc473d88a3205b0a2a5ee8e5850589'
-	    'SKIP'
+	    '49042cfec517083000b37da5414b6f08b90b5ca09d089193e3aa7821d208e2e1'
 	    '4e2917727e809388ce00be1bc07ea27e685c0eaa735a3fb8a774d4723164f84a'
 	    '3d76dae8924e532f07a7f5f39f365229d9d7bafad133fcae6ef283cb2c9f3f97'
 	    'a3d0cb96752500cba499d404e28656a4233743ae8614928567d1d67edb008591'
@@ -85,42 +85,46 @@ groups=('ps5-payload-dev' 'ps5-payload-gl')
 makedepends=('ps5-payload-sdk' 'ps5-payload-libcxx' 'ps5-payload-openlibm'
 	     'ps5-payload-zlib' 'ps5-payload-zstd')
 
+apply_patch_with_rebase() {
+    local original="$1"
+    local followup="$2"
+    local patch_status=0
+    local reject_file
+
+    # A previous reject must never trigger this patch's follow-up.
+    find . -type f -name '*.rej' -delete
+    patch --batch -Np1 -i "$original" || patch_status=$?
+    reject_file=$(find . -type f -name '*.rej' -print -quit)
+
+    if [[ -n "$reject_file" ]]; then
+        patch --batch -Np1 -i "$followup" || return $?
+        find . -type f -name '*.rej' -delete
+    elif (( patch_status != 0 )); then
+        return "$patch_status"
+    fi
+}
+
 prepare() {
     if [ -z "${PS5_PAYLOAD_SDK}" ]; then
 	export PS5_PAYLOAD_SDK=/opt/ps5-payload-sdk
     fi
     cd mesa-$pkgver
 
-    local p
+    local p name
     for p in "${srcdir}"/[0-9][0-9][0-9][0-9]-*.patch; do
-	echo "Applying $(basename "$p")"
-	if [[ "${pkgver}" == "26.3.2" && "$(basename "$p")" == "0001-radv-a-PS5-winsys-on-AGC-without-DRM.patch" ]]; then
-	    # Keep every context-matching PS5 hunk; adapt only rejects for Mesa 26.3.2.
-	    if ! patch --batch -Np1 -i "$p"; then
-		patch --batch -Np1 -i "${srcdir}/rebase-26.3.2.patch"
-		find . -type f -name '*.rej' -delete
-	    fi
-	elif [[ "${pkgver}" == "26.3.2" && "$(basename "$p")" == "0002-radv-ps5-the-console-s-GPU-GFX1013-with-AGC-s-rings.patch" ]]; then
-	    # Rebase the AddrLib microblock safety and NGG compiler-key hunks separately.
-	    if ! patch --batch -Np1 -i "$p"; then
-		patch --batch -Np1 -i "${srcdir}/rebase-26.3.2-0002.patch"
-		find . -type f -name '*.rej' -delete
-	    fi
-	elif [[ "${pkgver}" == "26.3.2" && "$(basename "$p")" == "0003-radv-ps5-report-what-the-GPU-can-do-and-nothing-it-c.patch" ]]; then
-	    # Align scratch, VRS and perf-query checks with Mesa 26.3.2 capability fields.
-	    if ! patch --batch -Np1 -i "$p"; then
-		patch --batch -Np1 -i "${srcdir}/rebase-26.3.2-0003.patch"
-		find . -type f -name '*.rej' -delete
-	    fi
-	elif [[ "${pkgver}" == "26.3.2" && "$(basename "$p")" == "0004-radv-ps5-geometry-shaders-run-as-compute-with-transf.patch" ]]; then
-	    # Rebase GS-as-compute entry points, query flags and compute user-data slots.
-	    if ! patch --batch -Np1 -i "$p"; then
-		patch --batch -Np1 -i "${srcdir}/rebase-26.3.2-0004.patch"
-		find . -type f -name '*.rej' -delete
-	    fi
-	else
-	    patch -Np1 -i "$p"
-	fi
+        name=$(basename "$p")
+        echo "Applying $name"
+        if [[ "${pkgver}" == "26.3.2" && "$name" == "0001-radv-a-PS5-winsys-on-AGC-without-DRM.patch" ]]; then
+            apply_patch_with_rebase "$p" "${srcdir}/rebase-26.3.2.patch"
+        elif [[ "${pkgver}" == "26.3.2" && "$name" == "0002-radv-ps5-the-console-s-GPU-GFX1013-with-AGC-s-rings.patch" ]]; then
+            apply_patch_with_rebase "$p" "${srcdir}/rebase-26.3.2-0002.patch"
+        elif [[ "${pkgver}" == "26.3.2" && "$name" == "0003-radv-ps5-report-what-the-GPU-can-do-and-nothing-it-c.patch" ]]; then
+            apply_patch_with_rebase "$p" "${srcdir}/rebase-26.3.2-0003.patch"
+        elif [[ "${pkgver}" == "26.3.2" && "$name" == "0004-radv-ps5-geometry-shaders-run-as-compute-with-transf.patch" ]]; then
+            apply_patch_with_rebase "$p" "${srcdir}/rebase-26.3.2-0004.patch"
+        else
+            patch -Np1 -i "$p"
+        fi
     done
 }
 
