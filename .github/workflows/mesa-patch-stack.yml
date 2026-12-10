@@ -25,7 +25,7 @@ jobs:
       - name: Verify source checksum and apply all PS5 patches
         run: |
           cd mesa
-          sha256sum rebase-26.3.2-0002.patch
+          sha256sum rebase-26.3.2-*.patch
           makepkg --noconfirm --nodeps --nobuild --cleanbuild
 
       - name: Collect original and partially patched context
