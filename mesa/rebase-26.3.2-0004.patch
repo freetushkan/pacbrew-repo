@@ -1,7 +1,7 @@
 diff --git a/src/amd/vulkan/meta/radv_meta.h b/src/amd/vulkan/meta/radv_meta.h
 --- a/src/amd/vulkan/meta/radv_meta.h
 +++ b/src/amd/vulkan/meta/radv_meta.h
-@@ -104,6 +104,9 @@ enum radv_meta_object_key_type {
+@@ -104,4 +104,7 @@ enum radv_meta_object_key_type {
     RADV_META_OBJECT_KEY_FILL_OR_COPY_MEMORY,
 +   RADV_META_OBJECT_KEY_GS_COMPUTE_SETUP,
 +   RADV_META_OBJECT_KEY_GS_COMPUTE_UNROLL,
@@ -48,7 +48,7 @@ diff --git a/src/amd/vulkan/radv_cmd_buffer.c b/src/amd/vulkan/radv_cmd_buffer.c
 +
     if (!radv_before_draw(cmd_buffer, &info, drawCount, 0, false))
        return;
-@@ -15565,6 +15580,9 @@ radv_CmdDrawIndexed(VkCommandBuffer commandBuffer, uint32_t indexCount, uint32_t
+@@ -15565,5 +15580,8 @@ radv_CmdDrawIndexed(VkCommandBuffer commandBuffer, uint32_t indexCount, uint32_t
     info.strmout_va = 0;
     info.indirect_va = 0;
  
@@ -57,7 +57,7 @@ diff --git a/src/amd/vulkan/radv_cmd_buffer.c b/src/amd/vulkan/radv_cmd_buffer.c
 +
     if (!radv_before_draw(cmd_buffer, &info, 1, 0, false))
        return;
-@@ -15596,6 +15614,16 @@ radv_CmdDrawMultiIndexedEXT(VkCommandBuffer commandBuffer, uint32_t drawCount,
+@@ -15596,5 +15614,15 @@ radv_CmdDrawMultiIndexedEXT(VkCommandBuffer commandBuffer, uint32_t drawCount,
     info.strmout_va = 0;
     info.indirect_va = 0;
  
@@ -73,7 +73,7 @@ diff --git a/src/amd/vulkan/radv_cmd_buffer.c b/src/amd/vulkan/radv_cmd_buffer.c
 +
     if (!radv_before_draw(cmd_buffer, &info, drawCount, 0, false))
        return;
-@@ -15635,6 +15663,9 @@ radv_CmdDrawIndirect2KHR(VkCommandBuffer commandBuffer, const VkDrawIndirect2Inf
+@@ -15635,5 +15663,8 @@ radv_CmdDrawIndirect2KHR(VkCommandBuffer commandBuffer, const VkDrawIndirect2Inf
     info.indexed = false;
     info.instance_count = 0;
  
@@ -82,7 +82,7 @@ diff --git a/src/amd/vulkan/radv_cmd_buffer.c b/src/amd/vulkan/radv_cmd_buffer.c
 +
     if (!radv_before_draw(cmd_buffer, &info, 1, pInfo->drawCount, false))
        return;
-@@ -15676,6 +15707,9 @@ radv_CmdDrawIndexedIndirect2KHR(VkCommandBuffer commandBuffer, const VkDrawIndir
+@@ -15676,5 +15707,8 @@ radv_CmdDrawIndexedIndirect2KHR(VkCommandBuffer commandBuffer, const VkDrawIndir
     info.strmout_va = 0;
     info.instance_count = 0;
  
@@ -91,7 +91,7 @@ diff --git a/src/amd/vulkan/radv_cmd_buffer.c b/src/amd/vulkan/radv_cmd_buffer.c
 +
     if (!radv_before_draw(cmd_buffer, &info, 1, pInfo->drawCount, false))
        return;
-@@ -15721,6 +15755,9 @@ radv_CmdDrawIndirectCount2KHR(VkCommandBuffer commandBuffer, const VkDrawIndirec
+@@ -15721,5 +15755,8 @@ radv_CmdDrawIndirectCount2KHR(VkCommandBuffer commandBuffer, const VkDrawIndirec
     info.indexed = false;
     info.instance_count = 0;
  
@@ -100,7 +100,7 @@ diff --git a/src/amd/vulkan/radv_cmd_buffer.c b/src/amd/vulkan/radv_cmd_buffer.c
 +
     if (!radv_before_draw(cmd_buffer, &info, 1, pInfo->maxDrawCount, false))
        return;
-@@ -15767,6 +15804,9 @@ radv_CmdDrawIndexedIndirectCount2KHR(VkCommandBuffer commandBuffer, const VkDra
+@@ -15767,5 +15804,8 @@ radv_CmdDrawIndexedIndirectCount2KHR(VkCommandBuffer commandBuffer, const VkDra
     info.strmout_va = 0;
     info.instance_count = 0;
  
@@ -109,7 +109,7 @@ diff --git a/src/amd/vulkan/radv_cmd_buffer.c b/src/amd/vulkan/radv_cmd_buffer.c
 +
     if (!radv_before_draw(cmd_buffer, &info, 1, pInfo->maxDrawCount, false))
        return;
-@@ -18358,6 +18398,14 @@ radv_CmdDrawIndirectByteCount2EXT(VkCommandBuffer commandBuffer, uint32_t instan
+@@ -18358,5 +18398,13 @@ radv_CmdDrawIndirectByteCount2EXT(VkCommandBuffer commandBuffer, uint32_t instan
     info.indexed = false;
     info.indirect_va = 0;
  
@@ -126,7 +126,7 @@ diff --git a/src/amd/vulkan/radv_cmd_buffer.c b/src/amd/vulkan/radv_cmd_buffer.c
 diff --git a/src/amd/vulkan/radv_cmd_buffer.h b/src/amd/vulkan/radv_cmd_buffer.h
 --- a/src/amd/vulkan/radv_cmd_buffer.h
 +++ b/src/amd/vulkan/radv_cmd_buffer.h
-@@ -546,6 +546,9 @@ struct radv_cmd_buffer {
+@@ -546,5 +546,7 @@ struct radv_cmd_buffer {
     struct radeon_winsys_bo *eop_fence_bo_tmz;
     struct radeon_winsys_bo *eop_bug_bo_tmz;
 +   /* The GPU heap for geometry shader draws run as compute. */
@@ -137,14 +137,14 @@ diff --git a/src/amd/vulkan/radv_cmd_buffer.h b/src/amd/vulkan/radv_cmd_buffer.h
 diff --git a/src/amd/vulkan/radv_query.c b/src/amd/vulkan/radv_query.c
 --- a/src/amd/vulkan/radv_query.c
 +++ b/src/amd/vulkan/radv_query.c
-@@ -1077,7 +1077,7 @@ radv_copy_tfb_query_result(struct radv_cmd_buffer *cmd_buffer, struct radv_query_pool *pool, uint32_t first_query,
+@@ -1077,4 +1077,5 @@ radv_copy_tfb_query_result(struct radv_cmd_buffer *cmd_buffer, struct radv_query_pool *pool, uint32_t first_query,
  {
     radv_query_shader(cmd_buffer, VK_QUERY_TYPE_TRANSFORM_FEEDBACK_STREAM_EXT, pool->bo, first_query * pool->stride,
 -                     dst_va, pool->stride, stride, query_count, flags, 0, 0, false);
 +                     dst_va, pool->stride, stride, query_count, flags, 0, 0,
 +                     pool->gs_compute_counts ? RADV_QUERY_FLAG_GS_COMPUTE : 0);
  }
-@@ -1488,7 +1488,8 @@ radv_copy_pg_query_result(struct radv_cmd_buffer *cmd_buffer, struct radv_query_pool *pool, uint32_t first_query,
+@@ -1488,4 +1488,5 @@ radv_copy_pg_query_result(struct radv_cmd_buffer *cmd_buffer, struct radv_query_pool *pool, uint32_t first_query,
     radv_query_shader(cmd_buffer, VK_QUERY_TYPE_PRIMITIVES_GENERATED_EXT, pool->bo, first_query * pool->stride, dst_va,
                       pool->stride, stride, query_count, flags, 0, 0,
 -                     pool->uses_emulated_queries && pdev->info.gfx_level < GFX11);
@@ -154,7 +154,7 @@ diff --git a/src/amd/vulkan/radv_query.c b/src/amd/vulkan/radv_query.c
 diff --git a/src/amd/vulkan/radv_shader_args.c b/src/amd/vulkan/radv_shader_args.c
 --- a/src/amd/vulkan/radv_shader_args.c
 +++ b/src/amd/vulkan/radv_shader_args.c
-@@ -664,6 +664,12 @@ declare_shader_args(const struct radv_compiler_info *compiler_info, struct radv_
+@@ -664,7 +664,13 @@ declare_shader_args(const struct radv_compiler_info *compiler_info, struct radv_
              if (has_shader_query) {
                 RADV_ADD_UD_ARG(state, 1, AC_ARG_VALUE, task_state, AC_UD_TASK_STATE);
              }
@@ -171,7 +171,7 @@ diff --git a/src/amd/vulkan/radv_shader_args.c b/src/amd/vulkan/radv_shader_args
 diff --git a/src/amd/vulkan/radv_shader_args.h b/src/amd/vulkan/radv_shader_args.h
 --- a/src/amd/vulkan/radv_shader_args.h
 +++ b/src/amd/vulkan/radv_shader_args.h
-@@ -58,6 +58,8 @@ enum radv_ud_index {
+@@ -58,5 +58,7 @@ enum radv_ud_index {
     AC_UD_CS_TASK_RING_OFFSETS,
     AC_UD_CS_TASK_DRAW_ID,
     AC_UD_CS_TASK_IB,
@@ -179,3 +179,4 @@ diff --git a/src/amd/vulkan/radv_shader_args.h b/src/amd/vulkan/radv_shader_args
 +   AC_UD_CS_GS_COMPUTE_VERTEX_BUFFERS, /* and the vertex shader's vertex buffers */
     AC_UD_CS_STATE,
     AC_UD_CS_MAX_UD,
+
