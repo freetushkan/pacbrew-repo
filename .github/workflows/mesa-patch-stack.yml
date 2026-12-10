@@ -20,7 +20,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            makepkg pacman-package-manager patch xz-utils git fakeroot
+            makepkg pacman-package-manager patch xz-utils git fakeroot libarchive-tools
 
       - name: Verify source checksum and apply all PS5 patches
         run: |
